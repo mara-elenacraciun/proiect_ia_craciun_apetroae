@@ -87,3 +87,83 @@ def de_rand_1_bin(fitness_fn, bounds, NP=30, F=0.8, CR=0.9, max_gen=60, seed=Non
             idx_best = i
 
     return populatie[idx_best], fitness[idx_best], istoric
+
+# Fizica pendulului inversat pe carucior (cart-pole)
+def pas_pendul(x, x_dot, th, th_dot, F, m_c, m_p, l, b, dt):
+    g = 9.8 # acceleratie gravitationala
+    m_tot = m_c + m_p # masa totala
+
+    # proiectiile unghiului pe axele Ox si Oy (directia pendulului)
+    sin_th = math.sin(th)
+    cos_th = math.cos(th)
+
+    tmp = (F + m_p * l * th_dot * th_dot * sin_th) / m_tot # forta F + efect centrifug
+    frecare = b * th_dot / (m_p * l) # amortizarea din frecare
+
+    # acceleratia unghiulara a pendulului (Euler-Lagrange)
+    th_acc = (g * sin_th - cos_th * tmp - frecare) / (
+        l * (4.0 / 3.0 - m_p * cos_th * cos_th / m_tot)
+    )
+    x_acc = tmp - m_p * l * th_acc * cos_th / m_tot # acceleratia caruciorului
+
+    # integrare Euler (actualizarea starii)
+    x = x + dt * x_dot
+    x_dot = x_dot + dt * x_acc
+    th = th + dt * th_dot
+    th_dot = th_dot + dt * th_acc
+    return x, x_dot, th, th_dot
+
+# Problema A: reglaj PID [Kp, Ki, Kd]
+BOUNDS_PID = [(0.0, 100.0), (0.0, 20.0), (0.0, 50.0)]
+
+def simuleaza_pid(params, theta0=0.15, steps=350, dt=0.02):
+    Kp = params[0]
+    Ki = params[1]
+    Kd = params[2]
+
+    # parametrii pendulului
+    m_c = 1.0
+    m_p = 0.1
+    l = 0.5
+    b = 0.01
+
+    # starea initiala
+    x = 0.0
+    x_dot = 0.0
+    th = theta0
+    th_dot = 0.0
+
+    integrala = 0.0
+    cost = 0.0
+    trace_th = []
+    trace_x = []
+
+    for t in range(steps):
+        trace_th.append(th)
+        trace_x.append(x)
+
+        # forta data de PID, limitata intre -10 si 10
+        integrala = integrala + th * dt
+        F = Kp * th + Ki * integrala + Kd * th_dot
+        if F > 10.0:
+            F = 10.0
+        if F < -10.0:
+            F = -10.0
+
+        x, x_dot, th, th_dot = pas_pendul(x, x_dot, th, th_dot, F, m_c, m_p, l, b, dt)
+
+        # costul = suma erorilor de unghi
+        cost = cost + abs(th) * dt
+
+        # daca pendulul cade / cart se destabilizeaza, penalizam si oprim
+        if abs(th) > 0.5 or abs(x) > 2.4:
+            cost = cost + (steps - t) * dt
+            break
+
+    return cost, trace_th, trace_x
+
+def fitness_pid(params):
+    # media costurilor pentru doua unghiuri initiale diferite
+    c1, _, _ = simuleaza_pid(params, theta0=-0.15)
+    c2, _, _ = simuleaza_pid(params, theta0=0.12)
+    return (c1 + c2) / 2
