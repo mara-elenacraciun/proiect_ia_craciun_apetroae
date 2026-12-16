@@ -167,3 +167,60 @@ def fitness_pid(params):
     c1, _, _ = simuleaza_pid(params, theta0=-0.15)
     c2, _, _ = simuleaza_pid(params, theta0=0.12)
     return (c1 + c2) / 2
+
+# folositi la simularea reala / benchmark
+PARAMETRI_REALI = [0.30, 0.60, 0.05]  # masa pendul(m_p), lungime(l), coef frecare(b)
+
+BOUNDS_IDENT = [(0.15, 0.80), (0.30, 1.20), (0.00, 0.10)]
+
+# dt e pasul de timp
+def simuleaza_sys(params, steps=250, dt=0.02):
+    m_p = params[0]
+    l = params[1]
+    b = params[2]
+    m_c = 1.0 # masa = 1
+
+    # S(0) STARE INITIALA
+    # pornim din pozitia de jos
+    x = 0.0 # pozitie
+    x_dot = 0.0 # pozitie_derivata = viteza
+    th = math.pi - 0.8 # unghiul pendulului
+    th_dot = 0.0 # viteza unghiulara
+
+    trace_th = []
+    trace_x = []
+
+    for k in range(steps):
+        trace_th.append(th)
+        trace_x.append(x)
+
+        # forta cunoscuta care misca caruciorul
+        F = 3.0 * math.sin(2.5 * k * dt)
+        x, x_dot, th, th_dot = pas_pendul(x, x_dot, th, th_dot, F, m_c, m_p, l, b, dt)
+
+    return trace_th, trace_x
+
+def genereaza_date_masurate(noise_std=0.015, seed=42):
+    # simulam cu parametrii reali si adaugam zgomot!
+    random.seed(seed)
+    th_curat, x_curat = simuleaza_sys(PARAMETRI_REALI)
+
+    th_mas = []
+    x_mas = []
+    for k in range(len(th_curat)):
+        th_mas.append(th_curat[k] + random.gauss(0.0, noise_std))
+        x_mas.append(x_curat[k] + random.gauss(0.0, noise_std))
+
+    return th_mas, x_mas
+
+# generam datele masurate o singura data
+TH_MAS, X_MAS = genereaza_date_masurate()
+
+def fitness_identificare(params):
+    th_sim, x_sim = simuleaza_sys(params)
+
+    # eroarea medie patratica
+    suma = 0.0
+    for k in range(len(TH_MAS)):
+        suma = suma + (th_sim[k] - TH_MAS[k]) ** 2 + (x_sim[k] - X_MAS[k]) ** 2
+    return suma / len(TH_MAS)
